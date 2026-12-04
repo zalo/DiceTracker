@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>ort bench</title><body><pre id="o">running…</pre>
+<script type="module">
+const q = new URLSearchParams(location.search), th = +(q.get('t') || 8), ep = q.get('ep') || 'wasm';
+let nWorkers = 0; const W = self.Worker; self.Worker = class extends W { constructor(...a) { super(...a); nWorkers++; } };
+const ort = await import('./vendor/ort/ort.all.min.mjs');
+ort.env.wasm.wasmPaths = new URL('./vendor/ort/', location.href).href; ort.env.wasm.numThreads = th; if (q.get('simd')) ort.env.wasm.simd = q.get('simd');
+const meta = await (await fetch('./model/model.json')).json(), R = meta.resolution;
+const buf = await (await fetch('./model/' + (q.get('m') || 'model.onnx'))).arrayBuffer();
+const t0 = performance.now();
+const s = await ort.InferenceSession.create(buf, { executionProviders: [ep] });
+const x = new ort.Tensor('float32', new Float32Array(3 * R * R).map(() => Math.random()), [1, 3, R, R]);
+await s.run({ input: x }); const tl = performance.now() - t0;
+const ts = []; for (let i = 0; i < 8; i++) { const t = performance.now(); await s.run({ input: x }); ts.push(performance.now() - t); }
+ts.sort((a, b) => a - b);
+window.__bench = { ep, threads: ort.env.wasm.numThreads, workers: nWorkers, loadMs: tl, medianMs: ts[4], minMs: ts[0], isolated: crossOriginIsolated };
+document.getElementById('o').textContent = JSON.stringify(window.__bench, null, 1);
+</script>

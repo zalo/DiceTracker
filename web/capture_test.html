@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><body><pre id="o">running…</pre>
+<script type="module">
+// Does graph capture return the output for the CURRENT input when inputs change every frame?
+const ort = await import('./vendor/ort/ort.all.batch.mjs');
+ort.env.wasm.wasmPaths = new URL('./vendor/ort/', location.href).href;
+const R = 384, A = new Float32Array(await (await fetch('./model/test_input.bin')).arrayBuffer());
+const B = A.slice().reverse(), C = A.map(v => v * 0.5);
+const bytes = await (await fetch('./model/model_gpu.onnx')).arrayBuffer();
+const plain = await ort.InferenceSession.create(bytes.slice(0), { executionProviders: ['webgpu'] });
+const refs = []; for (const x of [A, B, C]) refs.push((await plain.run({ input: new ort.Tensor('float32', x, [1, 3, R, R]) })).out.data.slice());
+const cap = await ort.InferenceSession.create(bytes.slice(0), { executionProviders: ['webgpu'], enableGraphCapture: true, preferredOutputLocation: 'gpu-buffer' });
+const dev = await ort.env.webgpu.device;
+const buf = dev.createBuffer({ size: A.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+const feed = { input: ort.Tensor.fromGpuBuffer(buf, { dataType: 'float32', dims: [1, 3, R, R] }) };
+const rows = [];
+for (const i of [0, 1, 2, 0, 2, 1, 1, 0]) {
+  dev.queue.writeBuffer(buf, 0, [A, B, C][i]);
+  const d = await (await cap.run(feed)).out.getData();
+  const diff = refs.map(r => { let m = 0; for (let k = 0; k < d.length; k++) m = Math.max(m, Math.abs(d[k] - r[k])); return +m.toExponential(1); });
+  rows.push({ fed: 'ABC'[i], maxDiffVsA: diff[0], vsB: diff[1], vsC: diff[2] });
+}
+window.__cap = rows; document.getElementById('o').textContent = JSON.stringify(rows, null, 1);
+</script>

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DiceTracker speed sweep 2</title>
+<body style="font:14px/1.4 system-ui;background:#14161a;color:#d8dbe0;padding:14px">
+<h3 style="margin:0 0 6px">DiceTracker speed sweep 2: model pieces and candidate backbones</h3>
+<div id="s">starting…</div>
+<pre id="o" style="white-space:pre-wrap;background:#1b1e24;padding:10px;border-radius:8px"></pre>
+<button id="c" style="padding:8px 14px">Copy result</button>
+<script type="module">
+// Times each probe on WebGPU (graph capture when possible) and checks its output against a CPU (WASM) run of the same
+// model on the same input, so a probe that silently fails on the GPU cannot report a meaningless time.
+const q = new URLSearchParams(location.search), N = +(q.get('n') || 12);
+const ort = await import('./vendor/ort/ort.all.batch.mjs');
+ort.env.wasm.wasmPaths = new URL('./vendor/ort/', location.href).href;
+ort.env.wasm.numThreads = Math.min(navigator.hardwareConcurrency || 4, 8);
+const man = await (await fetch('./probes/' + (q.get('man') || 'manifest.json') + '?' + Date.now())).json();
+const out = { ua: navigator.userAgent.slice(0, 90), cores: navigator.hardwareConcurrency, rows: [] };
+const show = () => { document.getElementById('o').textContent = out.rows.map(r => `${String(r.gpuMs ?? '-').padStart(7)} ms  ${r.ok ? 'ok ' : 'BAD'}  ${r.name}${r.err ? '  [' + r.err + ']' : ''}`).join('\n') + '\n\n' + JSON.stringify(out); };
+document.getElementById('c').onclick = () => navigator.clipboard.writeText(JSON.stringify(out));
+const med = (ts) => { ts = ts.slice().sort((a, b) => a - b); return +ts[ts.length >> 1].toFixed(1); };
+for (const [i, p] of man.entries()) {
+  if (q.get('only') && !p.name.includes(q.get('only'))) continue;
+  document.getElementById('s').textContent = `(${i + 1}/${man.length}) ${p.name} — ${p.mb} MB`;
+  const r = { name: p.name, res: p.res, mb: p.mb, paramsM: p.params_m };
+  out.rows.push(r);
+  try {
+    const bytes = await (await fetch('./probes/' + p.file)).arrayBuffer();
+    const R = p.res, x = new Float32Array(3 * R * R); let seed = 12345;
+    for (let k = 0; k < x.length; k++) { seed = (seed * 1664525 + 1013904223) >>> 0; x[k] = seed / 2147483648 - 1; }
+    // CPU reference (one run)
+    const cs = await ort.InferenceSession.create(bytes.slice(0), { executionProviders: ['wasm'] });
+    const t0 = performance.now(); const cref = (await cs.run({ input: new ort.Tensor('float32', x, [1, 3, R, R]) })).out.data.slice(); r.cpuMs = +(performance.now() - t0).toFixed(0);
+    await cs.release();
+    // GPU: graph capture with GPU-buffer I/O, else plain
+    let s, inBuf = null, dev = null;
+    try {
+      s = await ort.InferenceSession.create(bytes.slice(0), { executionProviders: ['webgpu'], enableGraphCapture: true, preferredOutputLocation: 'gpu-buffer' });
+      dev = await ort.env.webgpu.device;
+      inBuf = dev.createBuffer({ size: x.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      r.capture = true;
+    } catch (e) { s = await ort.InferenceSession.create(bytes.slice(0), { executionProviders: ['webgpu'] }); r.capture = false; }
+    const feed = inBuf ? { input: ort.Tensor.fromGpuBuffer(inBuf, { dataType: 'float32', dims: [1, 3, R, R] }) } : { input: new ort.Tensor('float32', x, [1, 3, R, R]) };
+    const once = async () => { if (inBuf) dev.queue.writeBuffer(inBuf, 0, x); const t = (await s.run(feed)).out; return inBuf ? await t.getData() : t.data; };
+    let d = await once(); await once();
+    const ts = []; for (let k = 0; k < N; k++) { const t = performance.now(); d = await once(); ts.push(performance.now() - t); }
+    r.gpuMs = med(ts); r.gpuMinMs = +Math.min(...ts).toFixed(1);
+    let mx = 0, scale = 0, bad = 0; for (let k = 0; k < d.length; k++) { if (!Number.isFinite(d[k])) bad++; mx = Math.max(mx, Math.abs(d[k] - cref[k])); scale = Math.max(scale, Math.abs(cref[k])); }
+    r.relDiff = +(mx / (scale + 1e-9)).toExponential(1); r.ok = bad === 0 && r.relDiff < 0.02;
+    try { await s.release(); } catch (e) { }
+  } catch (e) { r.err = String(e && e.message || e).slice(0, 120); r.ok = false; }
+  show();
+}
+document.getElementById('s').textContent = 'done — tap "Copy result" and paste it back';
+window.__sweep2 = out;
+</script>

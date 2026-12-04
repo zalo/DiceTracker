@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+MUJOCO_LOG.TXT
+scratch/
+preview/
+venv/
+ext/
+# model weights are release assets (scripts/fetch_models.sh); the json metadata next to them is tracked
+web/model*/*.onnx
+web/model*/*.bin
+web/model_vit/
+web/model_student_base/
+web/model_student_distill/
+web/model_student_v8/
+web/model_tracker_v4/
+web/probes/
+web/telemetry/

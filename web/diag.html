@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>ort diag</title><body><pre id="o">running…</pre>
+<script type="module">
+// Diagnostic: same real input through WASM and WebGPU; compare with the native-CPU reference; log node placement + per-op GPU time.
+const logs = []; for (const k of ['log', 'warn', 'error', 'info', 'debug']) { const f = console[k]; console[k] = (...a) => { logs.push(a.map(String).join(' ')); f.apply(console, a); }; }
+window.__logs = logs;
+const q = new URLSearchParams(location.search), ep = q.get('ep') || 'webgpu', model = q.get('m') || 'model.onnx';
+const ort = await import(q.get('batch') ? './vendor/ort/ort.all.batch.mjs' : './vendor/ort/ort.all.min.mjs');
+ort.env.wasm.wasmPaths = new URL('./vendor/ort/', location.href).href; ort.env.wasm.numThreads = +(q.get('t') || 8);
+if (q.get('verbose')) { ort.env.logLevel = 'verbose'; ort.env.debug = true; }
+if (q.get('prof')) ort.env.webgpu.profiling = { mode: 'default' };
+const meta = await (await fetch('./model/model.json')).json(), R = meta.resolution;
+const x = new Float32Array(await (await fetch('./model/test_input.bin')).arrayBuffer());
+const ref = new Float32Array(await (await fetch('./model/test_ref.bin')).arrayBuffer());
+const buf = await (await fetch('./model/' + model)).arrayBuffer();
+const opt = { executionProviders: [ep] }; if (q.get('verbose')) opt.logSeverityLevel = 0;
+if (q.get('opt')) opt.graphOptimizationLevel = q.get('opt');
+const t0 = performance.now();
+const s = await ort.InferenceSession.create(buf, opt);
+const feed = { input: new ort.Tensor('float32', x, [1, 3, R, R]) };
+let out = await s.run(feed); const first = performance.now() - t0;
+if (q.get('hold')) { window.__held = true; await new Promise(r => window.__go = r); }
+const ts = []; const n = +(q.get('n') || 6);
+for (let i = 0; i < n; i++) { const t = performance.now(); out = await s.run(feed); ts.push(performance.now() - t); }
+ts.sort((a, b) => a - b);
+const res = { ep, model, firstMs: first, medianMs: ts[ts.length >> 1], minMs: ts[0], diff: {} };
+if (out.out) {   // single concatenated output [1,Q,94] -> split back into the four named tensors
+  const d = out.out.data, Q = out.out.dims[1], C = out.out.dims[2], parts = { dets: [0, 4], labels: [4, 6], keypoints: [6, 70], sym: [70, 94] };
+  for (const [k, [a, b]] of Object.entries(parts)) { const v = new Float32Array(Q * (b - a)); for (let i = 0; i < Q; i++) v.set(d.subarray(i * C + a, i * C + b), i * (b - a)); out[k] = { data: v }; }
+}
+let off = 0;
+for (const name of ['dets', 'labels', 'keypoints', 'sym']) {
+  const d = out[name].data; let mx = 0, mean = 0, nan = 0;
+  for (let i = 0; i < d.length; i++) { const e = Math.abs(d[i] - ref[off + i]); if (!(e === e)) nan++; else { mx = Math.max(mx, e); mean += e; } }
+  res.diff[name] = { maxAbs: mx, meanAbs: mean / d.length, nan, n: d.length }; off += d.length;
+}
+const sc = Array.from(out.labels.data).filter((_, i) => i % 2 === 0).map(v => 1 / (1 + Math.exp(-v)));
+res.topScores = sc.sort((a, b) => b - a).slice(0, 6).map(v => +v.toFixed(3));
+window.__diag = res; document.getElementById('o').textContent = JSON.stringify(res, null, 1);
+</script>

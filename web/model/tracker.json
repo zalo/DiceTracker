@@ -1,0 +1,12 @@
+{
+ "prior": true,
+ "slots": 12,
+ "crop": 96,
+ "fill": 0.62,
+ "hidden": 384,
+ "nout": 50,
+ "iters": 12000,
+ "ckpt": "runs/dienet6/last.pt",
+ "cpu_ms": 29.676449298858643,
+ "parity": 5.7220458984375e-05
+}
