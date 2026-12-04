@@ -180,3 +180,8 @@ images (never tested on real photographs); translucent dice and heavily occluded
 * `web/vendor/three` (three.js, MIT), `web/vendor/rapier` (Rapier, Apache-2.0), `web/vendor/ort` (onnxruntime-web, MIT;
   `ort.all.batch.mjs` is the stock bundle with `maxDispatchNumber` raised from 16 to 2048).
 * `web/env/*.hdr` and `web/pbr/*` are CC0 HDRIs and PBR texture sets from Poly Haven.
+
+## License
+
+Apache License 2.0 (see `LICENSE`): the code, the generated assets (dice, props, atlases, textures), the demo and the
+released model weights. The third-party files listed above keep their own licences (MIT, Apache-2.0, CC0).
