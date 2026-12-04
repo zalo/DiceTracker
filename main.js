@@ -341,8 +341,27 @@ if (!crossOriginIsolated) $('threads').value = '1';
 // The WASM thread pool is fixed at first initialisation, so a backend/thread change needs a fresh worker.
 let gpuFellBack = false;
 const EP_LABEL = (info) => info.startsWith('webgpu') ? 'GPU (WebGPU)' : info.startsWith('wasm') ? 'CPU' + info.slice(4).replace(' threads', '') + (gpuFellBack ? ' (WebGPU failed)' : '') : info;
-function loadModel() {
-  if (worker) worker.terminate();
+// Free the old worker's memory before anything new is allocated.  A reload or model switch on a phone otherwise finds the
+// previous WASM heap and WebGPU device still alive and fails with "RangeError: Out of memory".  graceful: let the worker
+// release its sessions and destroy its GPU device first (bounded wait); otherwise just terminate (page is going away).
+let loadGen = 0, loadTries = 0, isRetry = false;
+function disposeWorker(graceful) {
+  const w = worker; worker = null; workerReady = false;
+  if (!w) return Promise.resolve();
+  if (!graceful) { try { w.terminate(); } catch (e) { } return Promise.resolve(); }
+  return new Promise((res) => {
+    let fin = false; const done = () => { if (fin) return; fin = true; try { w.terminate(); } catch (e) { } res(); };
+    w.onmessage = (e) => { if (e.data && e.data.type === 'disposed') done(); };
+    try { w.postMessage({ type: 'dispose' }); } catch (e) { done(); }
+    setTimeout(done, 1000);
+  });
+}
+addEventListener('pagehide', () => { disposeWorker(false); try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) { } });
+addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });   // never resume from the back/forward cache with a dead worker
+async function loadModel() {
+  const gen = ++loadGen; if (!isRetry) loadTries = 0; isRetry = false;
+  workerReady = false; backendInfo = 'loading model…';
+  await disposeWorker(true); if (gen !== loadGen) return;
   workerReady = false; busy = false; pending = null; queued = null; caps.clear(); backendInfo = 'loading model…'; dtracks = [];
   const gpu = $('ep').value === 'webgpu';
   // int8 weights must not run on WebGPU: their integer ops fall back to the CPU (~10 s per inference) and give different detections
@@ -352,8 +371,10 @@ function loadModel() {
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') { workerReady = true; busy = false; backendInfo = `${m.ep}${m.ep === 'wasm' ? ' ×' + m.threads + ' threads' : ''}`; window.__ready = m; resetStats(); }
-    else if (m.type === 'error') { backendInfo = `error (${m.where}): ${m.message}`; console.error('worker', m); busy = false;
-      if (m.where === 'load' && $('ep').value === 'webgpu') { gpuFellBack = true; $('ep').value = 'wasm'; loadModel(); } }
+    else if (m.type === 'error') { backendInfo = `error (${m.where}): ${m.message}`; console.error('worker', m, 'try ' + loadTries); busy = false;
+      // out of memory at load: memory of a previous page/worker is usually still being reclaimed, so wait and retry before giving up
+      if (m.where === 'load' && /out of memory|RangeError/i.test(m.message) && loadTries < 4) { loadTries++; backendInfo = `out of memory, retrying (${loadTries}/4)…`; const g = loadGen; disposeWorker(false); setTimeout(() => { if (g === loadGen) { isRetry = true; loadModel(); } }, 1500 * loadTries); }
+      else if (m.where === 'load' && $('ep').value === 'webgpu') { gpuFellBack = true; $('ep').value = 'wasm'; loadModel(); } }
     else if (m.type === 'result') { busy = false; trackerUpdate(m); if (workerReady && $('track').checked && !document.hidden) capture(); onResult(m); }  // tracker poses first (they place the next crops), feed the worker, then solve PnP
   };
   worker.postMessage({ type: 'load', url: MDIR + modelFile + '?' + Date.now(), dense: MODEL.head === 'dense' ? { grid: MODEL.grid, channels: MODEL.channels, unit: MODEL.unit, q: MODEL.num_queries, snapThr: MODEL.snap_thr } : null, resolution: MODEL.resolution, mean: MODEL.mean, std: MODEL.std, ep: $('ep').value, threads: crossOriginIsolated ? +$('threads').value : 1,
@@ -361,7 +382,7 @@ function loadModel() {
 }
 if (QS.get('pose') === 'trk') $('poseSrc').value = 'trk';
 $('det').value = DET; if (MODEL.score_thr && !QS.get('thr')) { $('thr').value = MODEL.score_thr; $('thr').dispatchEvent(new Event('input')); } for (const o of $('det').options) if (o.value !== 'rfdetr' && !DMETA[o.value]) o.disabled = true;
-$('det').onchange = () => { const u = new URL(location.href); u.searchParams.set('det', $('det').value); location.href = u.href; };
+$('det').onchange = async () => { const u = new URL(location.href); u.searchParams.set('det', $('det').value); loadGen++; backendInfo = 'switching model…'; await disposeWorker(true); location.href = u.href; };
 $('poseSrc').onchange = () => { resetStats(); };
 $('ep').onchange = () => { gpuFellBack = false; loadModel(); }; $('threads').onchange = loadModel; $('mdl').onchange = loadModel;
 // GPU by default when WebGPU is really available (an adapter can be obtained), otherwise CPU; ?ep=wasm|webgpu overrides
@@ -375,7 +396,7 @@ loadModel();
 
 const recycle = (buf) => { if (buf && buf.byteLength === TW * TH * 4 && rgbaPool.length < 4) rgbaPool.push(buf); };   // old-size buffers are simply dropped
 function capture() { const g = queued || grab(); queued = null; send(g); }
-function send(g) { caps.set(g.cap.id, g.cap); pending = g.cap; busy = true; worker.postMessage({ type: 'run', id: g.cap.id, rgba: g.buf, W: g.cap.W, H: g.cap.H, flipY: true, trk: trackerRequest(g.cap) }, [g.buf.buffer]); }
+function send(g) { if (!worker) return; caps.set(g.cap.id, g.cap); pending = g.cap; busy = true; worker.postMessage({ type: 'run', id: g.cap.id, rgba: g.buf, W: g.cap.W, H: g.cap.H, flipY: true, trk: trackerRequest(g.cap) }, [g.buf.buffer]); }
 function grab() {
   const tc0 = performance.now();
   syncTrackCam();

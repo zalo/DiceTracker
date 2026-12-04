@@ -226,6 +226,14 @@ async function load(msg) {
 self.onmessage = async (e) => {
   const msg = e.data;
   try {
+    if (msg.type === 'dispose') {   // release everything this worker holds, then stop: the page is about to reload or start a new worker
+      try { if (trk && trk.session) await trk.session.release(); } catch (e) { }
+      try { if (session) await session.release(); } catch (e) { }
+      try { if (trk && trk.gpu) for (const k in trk.gpu) trk.gpu[k] && trk.gpu[k].destroy && trk.gpu[k].destroy(); if (gpuIn) gpuIn.destroy(); } catch (e) { }
+      try { if (gpuDev) gpuDev.destroy(); } catch (e) { }
+      session = null; trk = null; gpuIn = null; gpuDev = null; modelBytes = null;
+      self.postMessage({ type: 'disposed' }); self.close(); return;
+    }
     if (msg.type === 'load') { self.postMessage(await load(msg)); return; }
     if (msg.type === 'run') {
       const t0 = performance.now();
