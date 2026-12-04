@@ -178,7 +178,9 @@ images (never tested on real photographs); translucent dice and heavily occluded
 ## Third-party files in this repository
 
 * `web/vendor/three` (three.js, MIT), `web/vendor/rapier` (Rapier, Apache-2.0), `web/vendor/ort` (onnxruntime-web, MIT;
-  `ort.all.batch.mjs` is the stock bundle with `maxDispatchNumber` raised from 16 to 2048).
+  `ort.all.batch.mjs` is the stock bundle with `maxDispatchNumber` raised from 16 to 2048; the two
+  `ort-wasm-simd-threaded*.mjs` loaders take their maximum heap from `ORT_WASM_MAX_PAGES` (the worker sets 1 GB instead of the
+  stock 4 GB shared reservation, which iOS Safari runs out of after a few reloads)).
 * `web/env/*.hdr` and `web/pbr/*` are CC0 HDRIs and PBR texture sets from Poly Haven.
 
 ## License

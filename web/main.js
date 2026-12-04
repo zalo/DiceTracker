@@ -367,7 +367,7 @@ async function loadModel() {
   // int8 weights must not run on WebGPU: their integer ops fall back to the CPU (~10 s per inference) and give different detections
   $('mdl').disabled = gpu || DET !== 'rfdetr';
   const modelFile = gpu ? 'model_gpu.onnx' : (DET !== 'rfdetr' ? 'model.onnx' : $('mdl').value);
-  worker = new Worker('./infer-worker.js?ep=' + $('ep').value, { type: 'module' });
+  worker = new Worker('./infer-worker.js?ep=' + $('ep').value + (QS.get('mem') ? '&mem=' + (+QS.get('mem') || 1024) : ''), { type: 'module' });
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') { workerReady = true; busy = false; backendInfo = `${m.ep}${m.ep === 'wasm' ? ' ×' + m.threads + ' threads' : ''}`; window.__ready = m; resetStats(); }
