@@ -1,0 +1,56 @@
+{
+ "head": "dense",
+ "resolution": 384,
+ "num_queries": 20,
+ "grid": 48,
+ "channels": 85,
+ "unit": 0.08333333333333333,
+ "snap_thr": 0.3,
+ "score_thr": 0.35,
+ "classes": [
+  "d6"
+ ],
+ "kmax": 8,
+ "num_keypoints": [
+  8
+ ],
+ "num_sym": 24,
+ "mean": [
+  0.485,
+  0.456,
+  0.406
+ ],
+ "std": [
+  0.229,
+  0.224,
+  0.225
+ ],
+ "iters": 30000,
+ "metrics": {
+  "recall": 0.9751664106502816,
+  "precision": 0.981701030927835,
+  "kp_px_mean": 2.7394090536331435,
+  "kp_px_med": 1.7332151532173157,
+  "sym_acc": 0.8155683906537149,
+  "sym_conf": 0.8338062369701594,
+  "top6_acc": 0.8970858493042794,
+  "top6_conf": 0.9073940628333547,
+  "top6_acc_conf80": 0.9855686274509804,
+  "top6_frac_conf80": 0.8368338146495143,
+  "pos_mm_med": 4.8557598355717415,
+  "pos_mm_mean": 9.098332011585223,
+  "pos_mm_p90": 20.485135615500955,
+  "rot_sym_deg_med": 2.93742177522385,
+  "pos_depth_mm_med": 4.835148577769607,
+  "pos_lateral_mm_med": 0.26192563468749674,
+  "pos_rel_pct_med": 1.917079305041342
+ },
+ "cfg": {
+  "backbone": "mobilenetv4_conv_medium",
+  "levels": 3,
+  "width": 160,
+  "full": true,
+  "sn": false
+ },
+ "cpu_ms": 7.224265734354655
+}
