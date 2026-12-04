@@ -4,6 +4,9 @@
 // messages that arrive while the runtime is still being imported are queued, not lost
 const early = []; self.onmessage = (e) => early.push(e);
 const EP = new URL(self.location.href).searchParams.get('ep') || 'wasm';
+// The threaded runtime reserves its whole maximum heap as shared memory up front (stock: 4 GB).  iOS reclaims such
+// reservations lazily, so a few reloads exhaust the address space ("RangeError: Out of memory").  1 GB is ample here.
+globalThis.ORT_WASM_MAX_PAGES = Math.round(+(new URL(self.location.href).searchParams.get('mem') || 1024) * 16);
 const ort = await import(EP === 'webgpu' ? './vendor/ort/ort.all.batch.mjs' : './vendor/ort/ort.all.min.mjs');
 // model_gpu.onnx returns one concatenated tensor [1,Q,94] (a single GPU read-back); split it back into named outputs
 const SPLIT = { dets: [0, 4, [4]], labels: [4, 6, [2]], keypoints: [6, 70, [8, 8]], sym: [70, 94, [24]] };
